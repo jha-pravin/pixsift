@@ -73,7 +73,8 @@ def test_plan_keeps_the_original_and_spares_other_drives(env):
     a = sets[by["Pictures/a.jpg"]]
     actions = {Path(m["path"]).parent.name + "/" + m["filename"]: m["action"] for m in a["members"]}
     assert actions == {"Pictures/a.jpg": "keep", "Old Backup/a.jpg": "trash", "Backup/a.jpg": "other_drive"}
-    assert sets[by["Pictures/b.jpg"]]["members"][1]["action"] == "trash"  # "b copy.jpg" goes, b.jpg stays
+    b = {m["filename"]: m["action"] for m in sets[by["Pictures/b.jpg"]]["members"]}
+    assert b == {"b.jpg": "keep", "b copy.jpg": "trash"}
     s = c.get("/api/duplicates/summary").json()
     assert (s["sets"], s["other_drive"]) == (3, 1)
 
