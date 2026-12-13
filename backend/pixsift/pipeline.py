@@ -44,8 +44,15 @@ class JobStatus:
     to_scan: int = 0                  # new/changed files this run (known after the folder walk)
     scan_started: float | None = None
     current_file: str | None = None
-    timeouts: int = 0
-    duplicates: int = 0  # exact copies that reused another picture's analysis  # pictures skipped because analysis hung
+    timeouts: int = 0     # pictures skipped because analysis hung
+    duplicates: int = 0   # exact copies that reused another picture's analysis
+    # Generic background tasks (duplicate clean-up, similar-photo search).
+    task: str | None = None   # which task ran: "cleaning" | "similar" (kept after it finishes)
+    task_total: int = 0
+    task_done: int = 0
+    task_skipped: int = 0
+    freed_bytes: int = 0
+    notes: list[str] = field(default_factory=list)  # first few reasons a file was skipped
     auto_named: int = 0
     started_at: float | None = None
     finished_at: float | None = None
@@ -86,6 +93,35 @@ class Pipeline:
         self._thread = threading.Thread(target=self._run, args=(roots, analyze), daemon=True, name="pixsift-job")
         self._thread.start()
         return True
+
+    def start_task(self, phase: str, fn) -> bool:
+        """Run fn(pipeline) as the background job (one job at a time), reporting under `phase`."""
+        if self.running:
+            return False
+        self._cancel.clear()
+        with self._lock:
+            self.status = JobStatus(state="running", phase=phase, task=phase, started_at=time.time())
+        self._thread = threading.Thread(target=self._run_task, args=(fn,), daemon=True, name="pixsift-task")
+        self._thread.start()
+        return True
+
+    def _run_task(self, fn) -> None:
+        try:
+            fn(self)
+            final = "cancelled" if self._cancel.is_set() else "done"
+        except Exception as exc:
+            final = "error"
+            self._set(message=f"{type(exc).__name__}: {exc}")
+        self._set(state=final, phase=None, current_file=None, finished_at=time.time())
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancel.is_set()
+
+    def note(self, text: str) -> None:
+        with self._lock:
+            if len(self.status.notes) < 20:
+                self.status.notes.append(text)
 
     def cancel(self) -> None:
         self._cancel.set()

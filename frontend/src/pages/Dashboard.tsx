@@ -41,7 +41,7 @@ export function Dashboard() {
           <li><strong>{s.folders.toLocaleString()}</strong><span>folders</span></li>
           <li><strong>{formatBytes(s.bytes)}</strong><span>on disk</span></li>
           {s.duplicate_files > 0 && (
-            <li><Link to="/library?duplicates=1"><strong>{s.duplicate_files.toLocaleString()}</strong><span>duplicates</span></Link></li>
+            <li><Link to="/duplicates"><strong>{s.duplicate_files.toLocaleString()}</strong><span>duplicates</span></Link></li>
           )}
         </ul>
       </header>

@@ -13,7 +13,8 @@ a = Analysis(
     pathex=[str(ROOT / "backend")],
     datas=[(str(ROOT / "frontend" / "dist"), "ui"), (str(ROOT / "backend" / "pixsift" / "data"), "pixsift/data")],
     binaries=collect_dynamic_libs("pillow_heif"),
-    hiddenimports=collect_submodules("uvicorn") + collect_submodules("pixsift"),
+    # send2trash picks its macOS/Windows backend at runtime, so bundle all of them explicitly.
+    hiddenimports=collect_submodules("uvicorn") + collect_submodules("pixsift") + collect_submodules("send2trash"),
     excludes=["tkinter", "matplotlib", "pytest", "IPython", "PyInstaller", "cv2", "sklearn", "scipy", "tokenizers",
               "onnx", "PIL.ImageQt", "PIL.ImageTk", "numpy.f2py", "pydoc_data", "unittest", "lib2to3"],
     noarchive=False,
@@ -37,7 +38,7 @@ if mac:
         icon=str(Path(SPECPATH) / "pixsift.icns"),
         bundle_identifier="app.pixsift.desktop",
         info_plist={
-            "CFBundleShortVersionString": "0.4.0",
+            "CFBundleShortVersionString": "0.5.0",
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "12.0",
             # Shown by macOS the first time PixSift scans these protected locations.

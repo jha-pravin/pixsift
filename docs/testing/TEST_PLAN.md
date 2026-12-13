@@ -99,6 +99,21 @@ Mark each case **Pass / Fail / Blocked / Not tested** in your test session repor
 | G2 | P2 | Filter by folder and by a month range; sort oldest first. | Results and order update correctly. |
 | G3 | P3 | Tick **Duplicates**. | Exact copies are listed together. |
 
+### I. Duplicates
+
+Make a few copies first: copy some photos into a new folder (e.g. "Old Backup"), duplicate a couple in Finder /
+Explorer ("… copy.jpg" / "… - Copy.jpg"), and save a resized or slightly edited version of one photo. Rescan.
+
+| ID | P | Steps | Expected |
+|---|---|---|---|
+| I1 | P1 | Open **Duplicates → Exact copies**. | Each picture with copies appears once, listing every copy. The original-looking copy is marked **Keep**; the others are ticked "Move to Trash". Totals show copies and space. |
+| I2 | P1 | Change which copy to keep, untick one copy, tick "Leave all" on another set. | The footer total updates each time and matches what's ticked. |
+| I3 | P2 | Set "Prefer keeping copies in" to a folder. | Keepers switch to copies in that folder where possible. |
+| I4 | P1 | Click **Move … copies to Trash**, read the dialog, confirm. | Progress shows; afterwards "Moved N files to the Trash · freed …". The files are in the Trash / Recycle Bin and can be restored (Put Back / Restore). The kept copy is untouched. |
+| I5 | P1 | Before I4, name a person in a copy that will be removed (not in the kept one). After I4, open the kept copy. | The name (and any tags) moved to the kept copy. |
+| I6 | P2 | With an external drive holding copies of pictures on your computer. | Those copies show "On <drive> (backup?)", unticked. They're only removed if you tick them. |
+| I7 | P2 | **Similar photos → Find similar photos**. | Your resized/edited version is grouped with its original; different photos aren't. Nothing is ticked. You can't tick every photo in a group. |
+
 ### H. Robustness and privacy
 
 | ID | P | Steps | Expected |
@@ -110,7 +125,7 @@ Mark each case **Pass / Fail / Blocked / Not tested** in your test session repor
 
 ## Done when
 
-- All **P1** cases pass on at least one Windows PC and one Mac, and
+- All **P1** cases pass on at least one Windows PC and one Mac (including I4 on Windows: Recycle Bin), and
 - no open bug report is marked **Blocker** or **Major**.
 
 ## Uninstall

@@ -105,7 +105,7 @@ export interface ModelStatus {
 
 export interface JobStatus {
   state: 'idle' | 'running' | 'done' | 'cancelled' | 'error'
-  phase: 'models' | 'scanning' | 'analyzing' | 'grouping' | null
+  phase: 'models' | 'scanning' | 'analyzing' | 'grouping' | 'cleaning' | 'similar' | null
   roots: string[]
   current_root: string | null
   found: number
@@ -122,10 +122,66 @@ export interface JobStatus {
   scan_started: number | null
   current_file: string | null
   timeouts: number
+  task: 'cleaning' | 'similar' | null
+  task_total: number
+  task_done: number
+  task_skipped: number
+  freed_bytes: number
+  notes: string[]
   finished_at: number | null
   message: string | null
   models: ModelStatus
   new_drives: { id: number; label: string; mount: string }[]
+}
+
+export type DupAction = 'keep' | 'keep_also' | 'trash' | 'other_drive' | 'offline'
+
+export interface DupMember {
+  id: number
+  path: string
+  folder: string
+  filename: string
+  size: number
+  mtime: number
+  taken_at: string | null
+  thumb: string | null
+  quick_hash: string
+  volume_id: number | null
+  drive: string | null
+  online: number
+  action: DupAction
+}
+
+export interface DupSet {
+  hash: string
+  keeper_id: number
+  size: number
+  members: DupMember[]
+}
+
+export interface DupSummary {
+  sets: number
+  copies: number
+  selected: number
+  reclaimable_bytes: number
+  other_drive: number
+  offline: number
+  offline_drives: string[]
+  folders: { folder: string; count: number }[]
+}
+
+/** The user's choices on the Duplicates page, applied on top of PixSift's suggestions. */
+export interface CleanChoices {
+  keep_folder?: string | null
+  keepers: Record<string, number>
+  skip_sets: string[]
+  keep_ids: number[]
+  include_ids: number[]
+}
+
+export interface SimilarGroup {
+  group: number
+  members: DupMember[]
 }
 
 export interface Drive {
@@ -259,6 +315,15 @@ export const api = {
   scanDrive: (id: number) => send<JobStatus>('POST', `/api/drives/${id}/scan`),
   ignoreDrive: (id: number) => send('POST', `/api/drives/${id}/ignore`),
   setDriveAutoScan: (id: number, auto_scan: boolean) => send('PATCH', `/api/drives/${id}`, { auto_scan }),
+  dupSummary: (keepFolder?: string | null) =>
+    request<DupSummary>(`/api/duplicates/summary${keepFolder ? `?keep_folder=${enc(keepFolder)}` : ''}`),
+  dupSets: (offset: number, limit: number, keepFolder?: string | null) =>
+    request<DupSet[]>(`/api/duplicates?offset=${offset}&limit=${limit}${keepFolder ? `&keep_folder=${enc(keepFolder)}` : ''}`),
+  dupPreview: (c: CleanChoices) => send<{ selected: number; reclaimable_bytes: number }>('POST', '/api/duplicates/preview', c),
+  dupClean: (c: CleanChoices) => send<JobStatus>('POST', '/api/duplicates/clean', c),
+  findSimilar: () => send<JobStatus>('POST', '/api/similar/find'),
+  similar: (offset: number, limit: number) => request<SimilarGroup[]>(`/api/similar?offset=${offset}&limit=${limit}`),
+  trashSimilar: (ids: number[]) => send<JobStatus>('POST', '/api/similar/trash', { ids }),
   person: (id: number) => request<PersonDetail>(`/api/persons/${id}`),
   personFaces: (id: number) => request<{ id: number; image_id: number; assigned_by: string }[]>(`/api/persons/${id}/faces`),
   confirmAuto: (id: number, faceIds?: number[]) =>

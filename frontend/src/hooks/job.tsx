@@ -15,6 +15,7 @@ export function JobProvider({ children }: { children: ReactNode }) {
   const [job, setJob] = useState<JobStatus | null>(null)
   const [version, setVersion] = useState(0)
   const ticks = useRef(0)
+  const lastFinished = useRef<number | null | undefined>(undefined)
   const bump = useCallback(() => setVersion((v) => v + 1), [])
 
   const refreshJob = useCallback(() => {
@@ -30,6 +31,11 @@ export function JobProvider({ children }: { children: ReactNode }) {
     const t = setInterval(async () => {
       const next = await api.job().catch(() => null)
       if (!next) return
+      // A job that started and finished between two polls (a quick scan) still means the data changed.
+      if (next.finished_at && next.finished_at !== lastFinished.current) {
+        if (lastFinished.current !== undefined) bump()
+        lastFinished.current = next.finished_at
+      }
       setJob(next)
       // Refresh visible data every few seconds while running, and once when the job ends.
       // Lists refresh in place (see usePagedImages); every 15 s is plenty and keeps heavy pages light.

@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import __version__
 from .config import Settings
 from .db import Database
+from .dupes_api import router as dupes_router
 from .images_api import router as images_router
 from .people_api import router as people_router
 from .pipeline import Pipeline
@@ -45,7 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Starlette runs the last-added middleware first: Host check (DNS rebinding), then the access guard.
     app.add_middleware(AccessGuard, token=settings.token)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-    for router in (system_router, images_router, people_router):
+    for router in (system_router, images_router, people_router, dupes_router):
         app.include_router(router, prefix="/api")
 
     # Serve the built UI when present, so a single process runs the whole app.

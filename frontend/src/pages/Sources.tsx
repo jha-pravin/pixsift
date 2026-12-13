@@ -185,5 +185,5 @@ export function Sources() {
 const isMac = navigator.platform.toLowerCase().includes('mac')
 
 function phaseLabel(phase: string | null) {
-  return { models: 'Downloading AI models…', scanning: 'Scanning and analysing pictures…', analyzing: 'Analysing remaining pictures…', grouping: 'Grouping faces…' }[phase ?? ''] ?? 'Working…'
+  return { models: 'Downloading AI models…', scanning: 'Scanning and analysing pictures…', analyzing: 'Analysing remaining pictures…', grouping: 'Grouping faces…', cleaning: 'Moving duplicates to the Trash…', similar: 'Looking for similar photos…' }[phase ?? ''] ?? 'Working…'
 }

@@ -46,6 +46,7 @@ body:
         E1  E2  E3  E4  E5  E6  E7  E8
         F1  F2  F3
         G1  G2  G3
+        I1  I2  I3  I4  I5  I6  I7
         H1  H2  H3  H4
     validations:
       required: true

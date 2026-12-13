@@ -119,6 +119,16 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX ix_faces_person_image ON faces(person_id, image_id);
 CREATE INDEX ix_tags_tag_image ON tags(tag, image_id);
 """,
+"""
+-- Duplicate clean-up: a full-file hash (computed only for duplicate candidates, to verify before removing),
+-- a perceptual hash of the thumbnail (for "similar photos"), and when PixSift moved a file to the Trash.
+ALTER TABLE images ADD COLUMN full_hash  TEXT;
+ALTER TABLE images ADD COLUMN dhash      INTEGER;
+ALTER TABLE images ADD COLUMN trashed_at TEXT;
+CREATE INDEX ix_images_hash_live ON images(quick_hash) WHERE missing=0;
+CREATE TABLE similar_groups (image_id INTEGER PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE, grp INTEGER NOT NULL);
+CREATE INDEX ix_similar_grp ON similar_groups(grp);
+""",
 ]
 
 IMAGE_COLUMNS = (

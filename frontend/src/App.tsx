@@ -7,6 +7,7 @@ import { JobPill } from './components/JobPill'
 import { AppProvider } from './hooks/app'
 import { JobProvider, useJob } from './hooks/job'
 import { Dashboard } from './pages/Dashboard'
+import { Duplicates } from './pages/Duplicates'
 import { Library } from './pages/Library'
 import { People } from './pages/People'
 import { Person } from './pages/Person'
@@ -69,6 +70,9 @@ function Shell() {
         <NavLink to="/people"><Icon name="people" /> People
           {!!stats?.unnamed_groups && <span className="dot" title={`${stats.unnamed_groups} unnamed groups`} />}
         </NavLink>
+        <NavLink to="/duplicates"><Icon name="dupe" /> Duplicates
+          {!!stats?.duplicate_files && <span className="count">{stats.duplicate_files.toLocaleString()}</span>}
+        </NavLink>
         <NavLink to="/sources"><Icon name="drive" /> Sources</NavLink>
         <h4>Types</h4>
         {(['photo', 'document', 'screenshot', 'graphic'] as const).map((c) => (
@@ -93,6 +97,7 @@ function Shell() {
             <Route path="/library" element={<Library />} />
             <Route path="/people" element={<People />} />
             <Route path="/people/:id" element={<Person />} />
+            <Route path="/duplicates" element={<Duplicates />} />
             <Route path="/sources" element={<Sources />} />
           </Routes>
         </main>

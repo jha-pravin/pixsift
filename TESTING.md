@@ -54,6 +54,8 @@ If macOS instead says the app is "damaged", open Terminal and run
    Unplug it: its pictures should stay visible, marked as on that drive. Plug it in again: new pictures are found.
 9. **Hide person**: on People, hide someone you don't want to tag. They should disappear from the questions and
    appear under **Hidden people**, where you can name them later.
+10. **Duplicates**: copy a few photos into another folder, rescan, then open **Duplicates**. Check the suggested
+   copy to keep, move the rest to the Trash, and confirm they can be restored from the Trash / Recycle Bin.
 
 ## 3. Tell us how it went
 

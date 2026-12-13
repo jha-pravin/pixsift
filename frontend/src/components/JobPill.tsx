@@ -13,6 +13,8 @@ export function JobPill() {
       : `Looking for pictures · ${job.found.toLocaleString()} found`,
     analyzing: `Analysing ${job.analyzed.toLocaleString()} / ${job.to_analyze.toLocaleString()}${eta ? ` · ${eta.left} left` : ''}`,
     grouping: 'Grouping faces…',
+    cleaning: `Moving to Trash ${job.task_done.toLocaleString()} / ${job.task_total.toLocaleString()}`,
+    similar: 'Looking for similar photos…',
   }[job.phase ?? 'scanning']
   return (
     <Link to="/sources" className="job-pill" role="status">

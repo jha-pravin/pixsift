@@ -19,6 +19,7 @@ your computer; nothing is uploaded. Originals are never changed unless you expli
 | **Person timeline** | Click a name: all their pictures by month, a by-year chart, date range, cameras, folders, places (GPS), and who they're often pictured with. |
 | **Viewer** | Full-screen, ←/→, zoom and pan, filmstrip, face boxes, info panel (date, camera, size, location, folder), tags, related files (duplicates, edited copies). |
 | **Show in Finder / Explorer** | From every thumbnail and the viewer, opens the folder with the file selected. Also Open with default app and Copy path. |
+| **Duplicates** | Finds exact copies and suggests which to keep (the original-looking one, or copies in a folder you prefer). Selected copies are checked byte for byte against the kept one, then moved to the Trash / Recycle Bin, never deleted outright; names and tags move to the kept copy. Copies on another drive are treated as backups and left alone unless you tick them. **Similar photos** (resized or edited versions, burst shots) are found for review only. |
 | **Basic editing** | Rotate, flip, crop (free or 1:1, 4:3, 3:2, 16:9), brightness, contrast, saturation. Saves a new copy next to the original by default (`IMG_1234_edited.jpg`); "Replace original" keeps a backup. JPEG rotate/flip is lossless (only the orientation tag changes). Names and tags carry over to edited copies. |
 | **Search & filters** | File name or tag search, type, one or more people ("pictures with Mom *and* Dad"), tag, folder, month range, duplicates, sort. |
 

@@ -44,7 +44,8 @@ def from_blob(b: bytes) -> np.ndarray:
 
 def recluster(db: Database) -> int:
     """Group unnamed, non-ignored faces. Returns the number of groups."""
-    rows = db.query("SELECT id, embedding FROM faces WHERE person_id IS NULL AND ignored=0")
+    rows = db.query("SELECT f.id, f.embedding FROM faces f JOIN images i ON i.id=f.image_id "
+                    "WHERE f.person_id IS NULL AND f.ignored=0 AND i.missing=0")  # not faces of deleted files
     db.execute("UPDATE faces SET cluster_id=NULL")
     if len(rows) < MIN_GROUP:
         return 0

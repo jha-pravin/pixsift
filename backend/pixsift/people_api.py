@@ -142,8 +142,8 @@ _PERSON_SQL = """
 SELECT p.id, p.name, p.hidden,
        COALESCE(p.cover_face_id, (SELECT f2.id FROM faces f2 WHERE f2.person_id=p.id ORDER BY f2.score DESC LIMIT 1))
            AS cover_face_id,
-       COUNT(DISTINCT f.image_id) AS count,
-       COUNT(DISTINCT CASE WHEN f.assigned_by='auto' THEN f.id END) AS auto_count,
+       COUNT(DISTINCT i.id) AS count,  -- pictures still on disk (i is NULL for deleted/trashed ones)
+       COUNT(DISTINCT CASE WHEN f.assigned_by='auto' AND i.id IS NOT NULL THEN f.id END) AS auto_count,
        MIN(i.taken_at) AS first_seen, MAX(i.taken_at) AS last_seen
 FROM persons p
 LEFT JOIN faces f ON f.person_id = p.id

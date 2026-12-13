@@ -55,8 +55,10 @@ def self_test() -> int:
     import urllib.request
     from pathlib import Path
 
-    from . import analyzer  # noqa: F401  (imports OpenCV, ONNX Runtime, tokenizers)
-    from . import faces  # noqa: F401  (imports scikit-learn)
+    from send2trash import send2trash
+
+    from . import analyzer  # noqa: F401  (ONNX Runtime and the bundled face detector)
+    from . import faces  # noqa: F401
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         settings = Settings(data_dir=Path(tmp), port=_free_port())
@@ -74,7 +76,9 @@ def self_test() -> int:
             ui = urllib.request.urlopen(f"{base}/").read().decode()
             from . import decode
             fast_decoder = sys.platform != "darwin" or decode.Quartz is not None  # ImageIO bundled on macOS
-            ok = health.get("version") and '<div id="root">' in ui and fast_decoder
+            # Duplicates go to the system Trash: the native backend must be bundled, not the generic fallback.
+            native_trash = sys.platform not in ("darwin", "win32") or not send2trash.__module__.endswith("plat_other")
+            ok = health.get("version") and '<div id="root">' in ui and fast_decoder and native_trash
             if sys.stdout:  # windowed builds have no console
                 print(f"PixSift {health.get('version')} self-test {'passed' if ok else 'FAILED'}")
             return 0 if ok else 1
