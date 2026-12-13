@@ -62,7 +62,7 @@ def env(tmp_path, monkeypatch):
 
 
 def ids(app) -> dict[str, int]:
-    return {str(Path(r["path"]).relative_to(Path(r["path"]).parents[1])): r["id"]
+    return {Path(r["path"]).relative_to(Path(r["path"]).parents[1]).as_posix(): r["id"]
             for r in app.state.db.query("SELECT id, path FROM images WHERE missing=0")}
 
 
