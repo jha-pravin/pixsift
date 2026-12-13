@@ -144,6 +144,41 @@ def test_cleaning_only_chosen_sets(env):
     assert (c.lib / "Old Backup" / "a.jpg").exists()  # other sets untouched
 
 
+def test_filters_and_savings(env):
+    c, app = env
+    size = lambda p: os.path.getsize(c.lib / p)  # noqa: E731
+    s = c.get("/api/duplicates/summary").json()
+    # Keeping one of each: a.jpg twice extra (backup folder + other drive), b once, x once.
+    assert s["total_extra_bytes"] == 2 * size("Pictures/a.jpg") + size("Pictures/b.jpg") + size("Pictures/x1.jpg")
+    assert s["other_drive_bytes"] == size("Pictures/a.jpg")
+    # Only sets with a copy in "Old Backup"
+    s = c.get("/api/duplicates/summary", params={"folder": str(c.lib / "Old Backup")}).json()
+    assert s["sets"] == 1
+    # Only big files (the 3 MB x1/x2 pair)
+    sets = c.get("/api/duplicates", params={"min_size": 2_000_000}).json()
+    assert {m["filename"] for m in sets[0]["members"]} == {"x1.jpg", "x2.jpg"} and len(sets) == 1
+    # Select all within a filter cleans only what matches.
+    c.post("/api/duplicates/clean", json={"folder": str(c.lib / "Old Backup")}, headers=UI).raise_for_status()
+    app.state.pipeline.join(30)
+    assert not (c.lib / "Old Backup" / "a.jpg").exists() and (c.lib / "Pictures" / "b copy.jpg").exists()
+
+
+def test_keep_none(env):
+    c, app = env
+    by = ids(app)
+    b_hash = c.get(f"/api/images/{by['Pictures/b.jpg']}").json()["quick_hash"]
+    p = c.post("/api/duplicates/preview", json={"only_sets": [b_hash], "remove_all_sets": [b_hash]}).json()
+    assert (p["selected"], p["remove_all_sets"]) == (2, 1)
+    c.post("/api/duplicates/clean", json={"only_sets": [b_hash], "remove_all_sets": [b_hash]}, headers=UI).raise_for_status()
+    app.state.pipeline.join(30)
+    assert not (c.lib / "Pictures" / "b.jpg").exists() and not (c.lib / "Pictures" / "b copy.jpg").exists()
+    assert sorted(p.name.split("_", 1)[1] for p in c.trash.iterdir()) == ["b copy.jpg", "b.jpg"]
+    # Bulk "keep none" over a filter, but other-drive and unreadable copies are still only removed when online.
+    a_hash = c.get(f"/api/images/{by['Pictures/a.jpg']}").json()["quick_hash"]
+    p = c.post("/api/duplicates/preview", json={"only_sets": [a_hash], "remove_all": True}).json()
+    assert p["selected"] == 3  # Pictures, Old Backup and the (connected) drive copy
+
+
 # ---- similar photos -------------------------------------------------------------------------------
 
 @pytest.mark.skipif(not ModelStore(MODELS).status()["ready"], reason="ML models not downloaded")
@@ -171,6 +206,8 @@ def test_similar_photos_found_and_never_emptied(tmp_path, monkeypatch):
         names = {m["filename"]: m["id"] for m in groups[0]["members"]}
         assert set(names) == {"astro.jpg", "astro_small.jpg", "astro_bright.jpg"}
         assert c.post("/api/similar/trash", json={"ids": list(names.values())}, headers=UI).status_code == 400
+        # ...unless the user explicitly chose to keep none of the group (checked without moving files here).
+        assert c.post("/api/similar/trash", json={"ids": [], "allow_whole_group": True}, headers=UI).status_code == 422
         c.post("/api/similar/trash", json={"ids": [names["astro_small.jpg"]]}, headers=UI).raise_for_status()
         app.state.pipeline.join(30)
         assert not (lib / "astro_small.jpg").exists() and (trash_dir / "astro_small.jpg").exists()

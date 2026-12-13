@@ -12,13 +12,13 @@ import hashlib
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from PIL import Image
 from send2trash import send2trash
 
-from .db import Database, is_within
+from .db import Database, is_within, like_prefix
 
 SIMILAR_MIN_SIM = 0.95   # CLIP similarity for "similar photo" candidates...
 SIMILAR_MAX_DHASH = 14   # ...confirmed by a perceptual hash of the thumbnails (bits of 64 that differ)
@@ -53,9 +53,43 @@ def _keeper_rank(m: dict, keep_folder: str | None) -> tuple:
     )
 
 
+@dataclass
+class SetFilter:
+    """Which duplicate sets to work on. A set matches when any of its copies matches."""
+    folder: str | None = None    # copies inside this folder (or a subfolder)
+    drive: int | None = None     # copies on this drive
+    person: int | None = None    # pictures with this person
+    category: str | None = None  # photo | document | screenshot | graphic | people
+    min_size: int = 0            # bytes per copy
+    sort: str = "space"          # space | copies | size | newest | oldest
+
+
+@dataclass
+class Choices:
+    """The user's decisions on top of PixSift's suggestions."""
+    keep_folder: str | None = None
+    keepers: dict[str, int] = field(default_factory=dict)  # set -> copy to keep
+    skip_sets: set[str] = field(default_factory=set)       # leave these sets alone
+    keep_ids: set[int] = field(default_factory=set)        # also keep these copies
+    include_ids: set[int] = field(default_factory=set)     # remove these copies even though on another drive
+    only_sets: set[str] | None = None                      # just these sets (None: every set matching the filter)
+    remove_all_sets: set[str] = field(default_factory=set)  # keep no copy of these sets
+    remove_all: bool = False                               # keep no copy of any selected set
+
+
+_SORTS = {
+    "space": "size * (n - 1) DESC", "copies": "n DESC, size DESC", "size": "size DESC",
+    "newest": "taken DESC", "oldest": "taken ASC",
+}
+
+
 def plan_set(members: list[dict], keep_folder: str | None = None, keeper_id: int | None = None,
-             keep_ids: frozenset[int] = frozenset()) -> dict:
-    """Decide one duplicate set: which copy is kept and what happens to each other copy."""
+             keep_ids: frozenset[int] = frozenset(), remove_all: bool = False) -> dict:
+    """Decide one duplicate set: which copy is kept (none when remove_all) and what happens to the others."""
+    if remove_all:
+        out = [{**m, "action": "trash" if m["online"] else "offline"} for m in members]
+        return {"hash": members[0]["quick_hash"], "keeper_id": None, "remove_all": True,
+                "size": members[0]["size"], "members": out}
     keeper = next((m for m in members if m["id"] == keeper_id), None) or min(
         members, key=lambda m: _keeper_rank(m, keep_folder))
     out = []
@@ -71,14 +105,36 @@ def plan_set(members: list[dict], keep_folder: str | None = None, keeper_id: int
         else:
             action = "trash"
         out.append({**m, "action": action})
-    return {"hash": keeper["quick_hash"], "keeper_id": keeper["id"], "size": keeper["size"], "members": out}
+    return {"hash": keeper["quick_hash"], "keeper_id": keeper["id"], "remove_all": False,
+            "size": keeper["size"], "members": out}
 
 
-def _sets_query(db: Database, extra: str = "", params: tuple = ()) -> list[dict]:
+def _sets_query(db: Database, f: SetFilter | None = None, limit: int | None = None, offset: int = 0) -> list[dict]:
+    f = f or SetFilter()
+    cond, params = ["missing=0", "quick_hash IS NOT NULL"], []
+    if f.folder:
+        cond.append("(folder = ? OR folder LIKE ? ESCAPE '\\')")
+        params += [f.folder.rstrip("/\\"), like_prefix(f.folder)]
+    if f.drive:
+        cond.append("volume_id = ?")
+        params.append(f.drive)
+    if f.person:
+        cond.append("id IN (SELECT image_id FROM faces WHERE person_id = ?)")
+        params.append(f.person)
+    if f.category == "people":
+        cond.append("face_count > 0")
+    elif f.category:
+        cond.append("category = ?")
+        params.append(f.category)
+    if f.min_size:
+        cond.append("size >= ?")
+        params.append(f.min_size)
+    where = " AND ".join(cond)
+    page = f" LIMIT {int(limit)} OFFSET {int(offset)}" if limit is not None else ""
     return db.query(
-        "SELECT quick_hash, COUNT(*) AS n, MAX(size) AS size FROM images "
-        "WHERE missing=0 AND quick_hash IS NOT NULL GROUP BY quick_hash HAVING n > 1 "
-        f"ORDER BY size * (n - 1) DESC, quick_hash {extra}", params)
+        "SELECT quick_hash, COUNT(*) AS n, MAX(size) AS size, MAX(taken_at) AS taken FROM images "
+        f"WHERE missing=0 AND quick_hash IN (SELECT quick_hash FROM images WHERE {where}) "
+        f"GROUP BY quick_hash HAVING n > 1 ORDER BY {_SORTS.get(f.sort, _SORTS['space'])}, quick_hash{page}", params)
 
 
 def _members(db: Database, hashes: list[str]) -> dict[str, list[dict]]:
@@ -91,30 +147,26 @@ def _members(db: Database, hashes: list[str]) -> dict[str, list[dict]]:
     return out
 
 
-def list_sets(db: Database, offset: int, limit: int, keep_folder: str | None,
-              keepers: dict[str, int] | None = None) -> list[dict]:
-    groups = _sets_query(db, "LIMIT ? OFFSET ?", (limit, offset))
+def list_sets(db: Database, offset: int, limit: int, keep_folder: str | None, f: SetFilter | None = None) -> list[dict]:
+    groups = _sets_query(db, f, limit, offset)
     members = _members(db, [g["quick_hash"] for g in groups])
-    return [plan_set(members[g["quick_hash"]], keep_folder, (keepers or {}).get(g["quick_hash"]))
+    return [plan_set(members[g["quick_hash"]], keep_folder)
             for g in groups if len(members.get(g["quick_hash"], [])) > 1]
 
 
-def build_plan(db: Database, keep_folder: str | None, keepers: dict[str, int], skip_sets: set[str],
-               keep_ids: set[int], include_ids: set[int], only_sets: set[str] | None = None) -> list[dict]:
-    """The clean-up with the user's overrides applied: every set, or only the sets in only_sets.
-    include_ids selects copies that are kept by default (e.g. on another drive)."""
-    if only_sets is not None:
-        hashes = [h for h in only_sets if h not in skip_sets]
-    else:
-        hashes = [g["quick_hash"] for g in _sets_query(db) if g["quick_hash"] not in skip_sets]
+def build_plan(db: Database, c: Choices, f: SetFilter | None = None) -> list[dict]:
+    """The clean-up with the user's choices applied to every set matching the filter (or only_sets)."""
+    hashes = list(c.only_sets) if c.only_sets is not None else [g["quick_hash"] for g in _sets_query(db, f)]
+    hashes = [h for h in hashes if h not in c.skip_sets]
     members = _members(db, hashes)
     plan = []
     for h in hashes:
         if len(members.get(h, [])) < 2:
             continue
-        p = plan_set(members[h], keep_folder, keepers.get(h), frozenset(keep_ids))
+        p = plan_set(members[h], c.keep_folder, c.keepers.get(h), frozenset(c.keep_ids),
+                     remove_all=c.remove_all or h in c.remove_all_sets)
         for m in p["members"]:
-            if m["id"] in include_ids and m["action"] == "other_drive" and m["online"]:
+            if m["id"] in c.include_ids and m["action"] == "other_drive" and m["online"]:
                 m["action"] = "trash"
         plan.append(p)
     return plan
@@ -123,23 +175,34 @@ def build_plan(db: Database, keep_folder: str | None, keepers: dict[str, int], s
 def totals(plan: list[dict]) -> dict:
     """What a plan would do: copies selected and space freed."""
     chosen = [m for p in plan for m in p["members"] if m["action"] == "trash"]
-    return {"selected": len(chosen), "reclaimable_bytes": sum(m["size"] for m in chosen)}
+    return {"selected": len(chosen), "reclaimable_bytes": sum(m["size"] for m in chosen),
+            "sets": len(plan), "remove_all_sets": sum(1 for p in plan if p.get("remove_all"))}
 
 
-def summary(db: Database, keep_folder: str | None) -> dict:
-    plan = build_plan(db, keep_folder, {}, set(), set(), set())
+def summary(db: Database, keep_folder: str | None, f: SetFilter | None = None) -> dict:
+    """The size of the opportunity for the sets matching the filter, and what's possible right now."""
+    plan = build_plan(db, Choices(keep_folder=keep_folder), f)
+
+    def count(action: str) -> tuple[int, int]:
+        ms = [m for p in plan for m in p["members"] if m["action"] == action]
+        return len(ms), sum(m["size"] for m in ms)
+
     folders: dict[str, int] = {}
     for p in plan:
         for m in p["members"]:
             folders[m["folder"]] = folders.get(m["folder"], 0) + 1
+    trash_n, trash_b = count("trash")
+    other_n, other_b = count("other_drive")
+    off_n, off_b = count("offline")
     return {
         "sets": len(plan),
         "copies": sum(len(p["members"]) - 1 for p in plan),
-        **totals(plan),
-        "other_drive": sum(1 for p in plan for m in p["members"] if m["action"] == "other_drive"),
-        "offline": sum(1 for p in plan for m in p["members"] if m["action"] == "offline"),
+        "total_extra_bytes": sum(p["size"] * (len(p["members"]) - 1) for p in plan),  # keeping one of each
+        "selected": trash_n, "reclaimable_bytes": trash_b,                           # available right now
+        "other_drive": other_n, "other_drive_bytes": other_b,
+        "offline": off_n, "offline_bytes": off_b,
         "offline_drives": sorted({m["drive"] for p in plan for m in p["members"] if m["action"] == "offline" and m["drive"]}),
-        "folders": sorted(({"folder": f, "count": n} for f, n in folders.items()), key=lambda x: -x["count"])[:40],
+        "folders": sorted(({"folder": k, "count": n} for k, n in folders.items()), key=lambda x: -x["count"])[:40],
     }
 
 
@@ -154,17 +217,26 @@ def full_hash(path: str) -> str:
 @dataclass
 class _Outcome:
     candidate: dict
-    keeper: dict
+    keeper: dict | None
     ok: bool
     reason: str = ""
 
 
 def _verify_and_trash(p: dict) -> list[_Outcome]:
     """Runs in a worker thread: hash the kept copy once, then each selected copy; trash only identical ones."""
-    keeper = next(m for m in p["members"] if m["id"] == p["keeper_id"])
     todo = [m for m in p["members"] if m["action"] == "trash"]
     if not todo:
         return []
+    if p["keeper_id"] is None:  # "keep none": the user chose to remove every copy; nothing to compare against
+        out = []
+        for m in todo:
+            try:
+                trash(m["path"])
+                out.append(_Outcome(m, None, True))
+            except OSError as exc:
+                out.append(_Outcome(m, None, False, f"{type(exc).__name__}: {exc}"))
+        return out
+    keeper = next(m for m in p["members"] if m["id"] == p["keeper_id"])
     try:
         kh = full_hash(keeper["path"])
     except OSError:
@@ -197,7 +269,8 @@ def clean_up(job, db: Database, thumbs_dir, plan: list[dict]) -> None:
                     job._bump(task_skipped=1)
                     job.note(f"{o.candidate['path']}: {o.reason}")
                     continue
-                move_metadata(db, o.candidate["id"], o.keeper["id"])
+                if o.keeper is not None:
+                    move_metadata(db, o.candidate["id"], o.keeper["id"])
                 _drop_crops(db, thumbs_dir, o.candidate["id"])
                 db.execute("DELETE FROM faces WHERE image_id=?", (o.candidate["id"],))
                 db.execute("UPDATE images SET missing=1, trashed_at=datetime('now') WHERE id=?", (o.candidate["id"],))

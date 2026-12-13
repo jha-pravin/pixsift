@@ -164,22 +164,37 @@ export interface DupSet {
 export interface DupSummary {
   sets: number
   copies: number
+  total_extra_bytes: number
   selected: number
   reclaimable_bytes: number
   other_drive: number
+  other_drive_bytes: number
   offline: number
+  offline_bytes: number
   offline_drives: string[]
   folders: { folder: string; count: number }[]
 }
 
+/** Which duplicate sets to work on (a set matches when any copy matches). */
+export interface DupFilter {
+  folder?: string | null
+  drive?: number | null
+  person?: number | null
+  category?: 'photo' | 'document' | 'screenshot' | 'graphic' | 'people' | null
+  min_size?: number
+  sort?: 'space' | 'copies' | 'size' | 'newest' | 'oldest'
+}
+
 /** The user's choices on the Duplicates page, applied on top of PixSift's suggestions. */
-export interface CleanChoices {
+export interface CleanChoices extends DupFilter {
   keep_folder?: string | null
   keepers: Record<string, number>
   skip_sets: string[]
   keep_ids: number[]
   include_ids: number[]
   only_sets?: string[]
+  remove_all_sets?: string[]
+  remove_all?: boolean
 }
 
 export interface SimilarGroup {
@@ -284,6 +299,12 @@ function imageQueryString(q: ImageQuery & { offset: number; limit: number }) {
 
 const enc = encodeURIComponent
 
+function filterQuery(params: Record<string, unknown>) {
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '' && v !== 0) qs.set(k, String(v))
+  return qs.toString()
+}
+
 export const api = {
   health: () => request<Health>('/api/health'),
   stats: () => request<Stats>('/api/stats'),
@@ -318,15 +339,17 @@ export const api = {
   scanDrive: (id: number) => send<JobStatus>('POST', `/api/drives/${id}/scan`),
   ignoreDrive: (id: number) => send('POST', `/api/drives/${id}/ignore`),
   setDriveAutoScan: (id: number, auto_scan: boolean) => send('PATCH', `/api/drives/${id}`, { auto_scan }),
-  dupSummary: (keepFolder?: string | null) =>
-    request<DupSummary>(`/api/duplicates/summary${keepFolder ? `?keep_folder=${enc(keepFolder)}` : ''}`),
-  dupSets: (offset: number, limit: number, keepFolder?: string | null) =>
-    request<DupSet[]>(`/api/duplicates?offset=${offset}&limit=${limit}${keepFolder ? `&keep_folder=${enc(keepFolder)}` : ''}`),
-  dupPreview: (c: CleanChoices) => send<{ selected: number; reclaimable_bytes: number }>('POST', '/api/duplicates/preview', c),
+  dupSummary: (keepFolder: string | null | undefined, f: DupFilter) =>
+    request<DupSummary>(`/api/duplicates/summary?${filterQuery({ ...f, keep_folder: keepFolder })}`),
+  dupSets: (offset: number, limit: number, keepFolder: string | null | undefined, f: DupFilter) =>
+    request<DupSet[]>(`/api/duplicates?${filterQuery({ ...f, keep_folder: keepFolder, offset, limit })}`),
+  dupPreview: (c: CleanChoices) =>
+    send<{ selected: number; reclaimable_bytes: number; sets: number; remove_all_sets: number }>('POST', '/api/duplicates/preview', c),
   dupClean: (c: CleanChoices) => send<JobStatus>('POST', '/api/duplicates/clean', c),
   findSimilar: () => send<JobStatus>('POST', '/api/similar/find'),
   similar: (offset: number, limit: number) => request<SimilarGroup[]>(`/api/similar?offset=${offset}&limit=${limit}`),
-  trashSimilar: (ids: number[]) => send<JobStatus>('POST', '/api/similar/trash', { ids }),
+  trashSimilar: (ids: number[], allowWholeGroup = false) =>
+    send<JobStatus>('POST', '/api/similar/trash', { ids, allow_whole_group: allowWholeGroup }),
   person: (id: number) => request<PersonDetail>(`/api/persons/${id}`),
   personFaces: (id: number) => request<{ id: number; image_id: number; assigned_by: string }[]>(`/api/persons/${id}/faces`),
   confirmAuto: (id: number, faceIds?: number[]) =>

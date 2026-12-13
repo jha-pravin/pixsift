@@ -56,6 +56,8 @@ If macOS instead says the app is "damaged", open Terminal and run
    appear under **Hidden people**, where you can name them later.
 10. **Duplicates**: copy a few photos into another folder, rescan, then open **Duplicates**. Check the suggested
    copy to keep, move the rest to the Trash, and confirm they can be restored from the Trash / Recycle Bin.
+   Try the filters (e.g. **Screenshots** or one person), check the "you can save up to" total, and try
+   **Keep none** on a picture you don't want at all.
 
 ## 3. Tell us how it went
 

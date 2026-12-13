@@ -114,7 +114,10 @@ Explorer ("… copy.jpg" / "… - Copy.jpg"), and save a resized or slightly edi
 | I4 | P1 | Click **Move … copies to Trash**, read the dialog, confirm. | Progress shows; afterwards "Moved N files to the Trash · freed …". The files are in the Trash / Recycle Bin and can be restored (Put Back / Restore). The kept copy is untouched. |
 | I5 | P1 | Before I4, name a person in a copy that will be removed (not in the kept one). After I4, open the kept copy. | The name (and any tags) moved to the kept copy. |
 | I6 | P2 | With an external drive holding copies of pictures on your computer. | Those copies show "On <drive> (backup?)", unticked. They're only removed if you tick them. |
-| I7 | P2 | **Similar photos → Find similar photos**. | Your resized/edited version is grouped with its original; different photos aren't. Nothing is ticked. You can't tick every photo in a group. |
+| I7 | P2 | **Similar photos → Find similar photos**. | Your resized/edited version is grouped with its original; different photos aren't. Nothing is ticked. Ticking every photo in a group shows "None of these will be kept", and the confirmation says so too. |
+| I8 | P1 | Look at the top of **Exact copies**. | "You can save up to …" shows the total, split into "can be freed now", "when <drive> is connected" (if a drive is unplugged) and "in backups on other drives". |
+| I9 | P1 | Use the filters: a quick pick (e.g. **Screenshots**), a source folder, a person, a type, a size, and each order. | Only matching pictures are listed; the total updates to "For these filters…". **Select all** selects just the matching ones; **Clear filters** brings everything back. |
+| I10 | P1 | On one picture tick **Keep none**, then **Remove all**. Also try **Remove every copy…** with a few pictures selected, then cancel. | Every copy is marked "Move to Trash". The confirmation says "No copy … will be kept" and warns that names/tags go with them. After confirming, every copy is in the Trash and can be restored. |
 
 ### H. Robustness and privacy
 
