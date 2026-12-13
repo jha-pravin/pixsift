@@ -1,3 +1,15 @@
+## What's new in 0.5.0
+
+- **Duplicates.** Find exact copies and compare them side by side, with size, folder, date and drive.
+  Keep one copy, several, or none. Everything goes to the Trash / Recycle Bin, so you can restore it.
+- **See what you can save.** A total for the whole library, split into what can be freed now, what's on
+  unplugged drives, and what's in backups.
+- **Prioritise.** Filter by folder, drive, person, type or size, and start with the biggest savings.
+- **Similar photos.** Find resized and edited versions of the same picture, for you to review.
+- **Safer clean-up.** Each copy is checked byte for byte before removal, and names and tags move to the copy you keep.
+- Copies on another drive are treated as backups and are never removed unless you tick them.
+- Faster person pages and more accurate photo counts.
+
 ## Download
 
 | Your computer | File |
