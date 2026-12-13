@@ -132,6 +132,18 @@ def test_skipping_a_set_and_keeping_a_copy(env):
     assert (c.lib / "Old Backup" / "a.jpg").exists() and (c.lib / "Pictures" / "b copy.jpg").exists()
 
 
+def test_cleaning_only_chosen_sets(env):
+    c, app = env
+    by = ids(app)
+    b_hash = c.get(f"/api/images/{by['Pictures/b.jpg']}").json()["quick_hash"]
+    assert c.post("/api/duplicates/preview", json={"only_sets": [b_hash]}).json()["selected"] == 1
+    assert c.post("/api/duplicates/preview", json={"only_sets": []}).json()["selected"] == 0
+    c.post("/api/duplicates/clean", json={"only_sets": [b_hash]}, headers=UI).raise_for_status()
+    app.state.pipeline.join(30)
+    assert not (c.lib / "Pictures" / "b copy.jpg").exists()
+    assert (c.lib / "Old Backup" / "a.jpg").exists()  # other sets untouched
+
+
 # ---- similar photos -------------------------------------------------------------------------------
 
 @pytest.mark.skipif(not ModelStore(MODELS).status()["ready"], reason="ML models not downloaded")

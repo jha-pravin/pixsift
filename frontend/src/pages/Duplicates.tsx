@@ -50,13 +50,20 @@ export function Duplicates() {
 
 // ---- exact copies -----------------------------------------------------------------------------------
 
+type Selection = { all: false; hashes: Set<string> } | { all: true; except: Set<string> }
+const NONE: Selection = { all: false, hashes: new Set() }
+
+const isSelected = (sel: Selection, h: string) => (sel.all ? !sel.except.has(h) : sel.hashes.has(h))
+
 function ExactCopies() {
   const { version, job, refreshJob } = useJob()
   const [summary, setSummary] = useState<DupSummary | null>(null)
   const [sets, setSets] = useState<DupSet[]>([])
   const [choices, setChoices] = useState<CleanChoices>({ keep_folder: null, keepers: {}, skip_sets: [], keep_ids: [], include_ids: [] })
+  const [selection, setSelection] = useState<Selection>(NONE)
   const [preview, setPreview] = useState<{ selected: number; reclaimable_bytes: number } | null>(null)
-  const [confirming, setConfirming] = useState(false)
+  const [confirm, setConfirm] = useState<{ only?: string } | null>(null)
+  const [reviewing, setReviewing] = useState(false)
   const [viewer, setViewer] = useState<{ items: ImageItem[]; index: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const sentinel = useRef<HTMLDivElement>(null)
@@ -64,7 +71,14 @@ function ExactCopies() {
   const running = job?.state === 'running'
   const lastCleanup = job && job.task === 'cleaning' && job.state !== 'running' ? job : null
 
-  // Reload everything when the folder rule changes or after a job (e.g. a clean-up) finishes.
+  // The request for the current selection: "every set except…" or "just these sets".
+  const request = useCallback((only?: string): CleanChoices => {
+    if (only) return { ...choices, only_sets: [only] }
+    return selection.all
+      ? { ...choices, skip_sets: [...selection.except] }
+      : { ...choices, only_sets: [...selection.hashes] }
+  }, [choices, selection])
+
   useEffect(() => {
     api.dupSummary(choices.keep_folder).then(setSummary)
     api.dupSets(0, PAGE, choices.keep_folder).then(setSets)
@@ -85,25 +99,29 @@ function ExactCopies() {
     return () => obs.disconnect()
   }, [loadMore])
 
-  // Exact totals for the current choices (debounced).
   useEffect(() => {
-    const t = setTimeout(() => api.dupPreview(choices).then(setPreview).catch(() => {}), 300)
+    const t = setTimeout(() => api.dupPreview(request()).then(setPreview).catch(() => {}), 250)
     return () => clearTimeout(t)
-  }, [choices, version])
+  }, [request, version])
 
-  const toggle = (key: 'keep_ids' | 'include_ids' | 'skip_sets', value: number | string) =>
-    setChoices((c) => {
-      const list = c[key] as (number | string)[]
-      return { ...c, [key]: list.includes(value) ? list.filter((x) => x !== value) : [...list, value] }
-    })
+  const toggleCopy = (key: 'keep_ids' | 'include_ids', id: number) =>
+    setChoices((c) => ({ ...c, [key]: c[key].includes(id) ? c[key].filter((x) => x !== id) : [...c[key], id] }))
   const setKeeper = (hash: string, id: number) =>
     setChoices((c) => ({ ...c, keepers: { ...c.keepers, [hash]: id }, keep_ids: c.keep_ids.filter((x) => x !== id) }))
+  const select = (hash: string, on: boolean) => setSelection((s) => {
+    const set = new Set(s.all ? s.except : s.hashes)
+    if (s.all ? !on : on) set.add(hash)
+    else set.delete(hash)
+    return s.all ? { all: true, except: set } : { all: false, hashes: set }
+  })
+  const selectedCount = summary ? (selection.all ? summary.sets - selection.except.size : selection.hashes.size) : 0
 
-  const clean = async () => {
-    setConfirming(false)
+  const clean = async (only?: string) => {
+    setConfirm(null)
     setError(null)
     try {
-      await api.dupClean(choices)
+      await api.dupClean(request(only))
+      if (!only) setSelection(NONE)
       refreshJob()
     } catch (e) {
       setError((e as Error).message)
@@ -121,10 +139,10 @@ function ExactCopies() {
         <ul className="stat-row left">
           <li><strong>{summary.sets.toLocaleString()}</strong><span>pictures with copies</span></li>
           <li><strong>{summary.copies.toLocaleString()}</strong><span>extra copies</span></li>
-          <li><strong>{formatBytes(summary.reclaimable_bytes)}</strong><span>can be freed now</span></li>
+          <li><strong>{formatBytes(summary.reclaimable_bytes)}</strong><span>can be freed</span></li>
         </ul>
         <label className="keep-rule">
-          <span>Prefer keeping copies in</span>
+          <span>Suggest keeping copies in</span>
           <select value={choices.keep_folder ?? ''} aria-label="Preferred folder"
             onChange={(e) => setChoices({ keep_folder: e.target.value || null, keepers: {}, skip_sets: [], keep_ids: [], include_ids: [] })}>
             <option value="">Automatic (the original-looking copy)</option>
@@ -132,11 +150,11 @@ function ExactCopies() {
           </select>
         </label>
         <ul className="dupe-notes small">
-          <li><Icon name="check" size={14} /> Each copy is checked byte for byte against the one you keep, then moved to the
-            {navigator.platform.toLowerCase().includes('win') ? ' Recycle Bin' : ' Trash'}, so you can restore it. Names and tags move to the copy you keep.</li>
+          <li><Icon name="check" size={14} /> Copies are checked byte for byte against the one you keep, then moved to the
+            {isWindows ? ' Recycle Bin' : ' Trash'}, so you can restore them. Names and tags move to the copy you keep.</li>
           {summary.other_drive > 0 && (
             <li><Icon name="drive" size={14} /> {summary.other_drive.toLocaleString()} copies are on a different drive from the one
-              kept. They're usually backups, so they're left alone unless you tick them.</li>
+              kept. They're usually backups, so they stay unless you tick them.</li>
           )}
           {summary.offline > 0 && (
             <li><Icon name="info" size={14} /> {summary.offline.toLocaleString()} copies are on {summary.offline_drives.join(', ') || 'a drive'},
@@ -148,85 +166,199 @@ function ExactCopies() {
       {lastCleanup && <CleanupResult job={lastCleanup} />}
       {error && <p className="error">{error}</p>}
 
+      <div className="dupe-toolbar">
+        <label className="check">
+          <input type="checkbox" checked={selection.all && selection.except.size === 0}
+            ref={(el) => { if (el) el.indeterminate = selectedCount > 0 && !(selection.all && selection.except.size === 0) }}
+            onChange={(e) => setSelection(e.target.checked ? { all: true, except: new Set() } : NONE)} />
+          Select all {summary.sets.toLocaleString()}
+        </label>
+        <span className="muted small">or tick pictures one by one</span>
+        <button className="push" onClick={() => setReviewing(true)}><Icon name="left" className="mirror" /> Review one by one</button>
+      </div>
+
       <ul className="dupe-sets">
-        {sets.map((s) => {
-          const skipped = choices.skip_sets.includes(s.hash)
-          const actions = actionsFor(s, choices)
-          const first = s.members.find((m) => m.thumb) ?? s.members[0]
-          return (
-            <li key={s.hash} className={`dupe-set card ${skipped ? 'skipped' : ''}`}>
-              <button className="dupe-thumb" onClick={() => setViewer({ items: s.members.map(toItem), index: 0 })}
-                aria-label={`View ${first.filename}`}>
-                {first.thumb ? <img src={api.thumbUrl(first.id)} alt="" loading="lazy" /> : <Icon name="photo" />}
-              </button>
-              <div className="dupe-body">
-                <div className="dupe-head">
-                  <strong className="ellipsis">{first.filename}</strong>
-                  <span className="muted small">{s.members.length} copies · {formatBytes(s.size)} each · {formatDate(first.taken_at, false)}</span>
-                  <label className="check small push">
-                    <input type="checkbox" checked={skipped} onChange={() => toggle('skip_sets', s.hash)} /> Leave all
-                  </label>
-                </div>
-                <ul className="copies">
-                  {[...s.members].sort((x, y) => Number(actions.get(y.id) === 'keep') - Number(actions.get(x.id) === 'keep')).map((m) => {
-                    const a = skipped ? 'keep_also' : actions.get(m.id)!
-                    return (
-                      <li key={m.id} className={`copy ${a}`}>
-                        <label className="keep-radio" title="Keep this copy">
-                          <input type="radio" name={`keep-${s.hash}`} checked={a === 'keep'} disabled={skipped}
-                            onChange={() => setKeeper(s.hash, m.id)} aria-label={`Keep ${m.path}`} />
-                          {a === 'keep' ? <span className="keep-tag">Keep</span> : null}
-                        </label>
-                        <span className="path small" title={m.path}><bdi>{m.path}</bdi></span>
-                        <span className="copy-state small">
-                          {a === 'trash' && (
-                            <label className="check"><input type="checkbox" checked
-                              onChange={() => toggle(choices.include_ids.includes(m.id) ? 'include_ids' : 'keep_ids', m.id)} />
-                              Move to Trash</label>
-                          )}
-                          {a === 'keep_also' && !skipped && (
-                            <label className="check"><input type="checkbox" checked={false} onChange={() => toggle('keep_ids', m.id)} />
-                              Move to Trash</label>
-                          )}
-                          {a === 'other_drive' && (
-                            <label className="check" title="On another drive: usually a backup">
-                              <input type="checkbox" checked={false} disabled={!m.online} onChange={() => toggle('include_ids', m.id)} />
-                              {m.drive ? `On ${m.drive}` : 'Other drive'} (backup?)</label>
-                          )}
-                          {a === 'offline' && <span className="muted">{m.drive ?? 'Drive'} not connected</span>}
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            </li>
-          )
-        })}
+        {sets.map((s) => (
+          <SetCard key={s.hash} set={s} choices={choices} selected={isSelected(selection, s.hash)} busy={running}
+            onSelect={(on) => select(s.hash, on)} onKeep={(id) => setKeeper(s.hash, id)} onToggle={toggleCopy}
+            onClean={() => setConfirm({ only: s.hash })}
+            onView={(i) => setViewer({ items: s.members.map(toItem), index: i })} />
+        ))}
       </ul>
       <div ref={sentinel} className="sentinel" />
 
       <footer className="dupe-footer">
-        <span>{preview ? <><strong>{preview.selected.toLocaleString()}</strong> copies selected · {formatBytes(preview.reclaimable_bytes)}</> : '…'}</span>
-        <button className="primary" disabled={running || !preview?.selected} onClick={() => setConfirming(true)}>
-          <Icon name="trash" /> Move {preview?.selected.toLocaleString() ?? ''} copies to Trash
+        <span>
+          {selectedCount
+            ? <><strong>{selectedCount.toLocaleString()}</strong> {selectedCount === 1 ? 'picture' : 'pictures'} selected · {preview?.selected.toLocaleString() ?? '…'} copies · {formatBytes(preview?.reclaimable_bytes ?? 0)}</>
+            : <span className="muted">Select pictures to clean several at once</span>}
+        </span>
+        <button className="primary" disabled={running || !selectedCount || !preview?.selected} onClick={() => setConfirm({})}>
+          <Icon name="trash" /> Move {preview?.selected ? preview.selected.toLocaleString() : ''} copies to Trash
         </button>
       </footer>
 
-      {confirming && preview && (
-        <ConfirmDialog
-          title={`Move ${preview.selected.toLocaleString()} copies to the Trash?`}
-          onCancel={() => setConfirming(false)} onConfirm={clean} confirmLabel="Move to Trash">
-          <p>This frees about <strong>{formatBytes(preview.reclaimable_bytes)}</strong>. For every set, one copy stays where it is.</p>
-          <p className="muted small">Before moving a copy, PixSift checks it byte for byte against the copy you keep and skips
-            anything that isn't identical. You can restore files from the Trash until you empty it.</p>
-        </ConfirmDialog>
+      {confirm && (
+        <ConfirmCleanup only={confirm.only} request={request(confirm.only)} onCancel={() => setConfirm(null)} onConfirm={() => clean(confirm.only)} />
+      )}
+      {reviewing && (
+        <ReviewOneByOne sets={sets} total={summary.sets} loadMore={loadMore} choices={choices}
+          isSelected={(h) => isSelected(selection, h)} onDecide={(h, on) => select(h, on)}
+          onKeep={setKeeper} onToggle={toggleCopy} onClose={() => setReviewing(false)} />
       )}
       {viewer && (
         <Viewer items={viewer.items} total={viewer.items.length} index={viewer.index} loadMore={() => {}}
           onIndex={(i) => setViewer((v) => v && { ...v, index: i })} onClose={() => setViewer(null)} />
       )}
     </>
+  )
+}
+
+const isWindows = navigator.platform.toLowerCase().includes('win')
+
+const ACTION_LABEL: Record<DupAction, string> = {
+  keep: 'Keep', keep_also: 'Keep too', trash: 'Move to Trash', other_drive: 'Backup on another drive', offline: 'Drive not connected',
+}
+
+function SetCard({ set, choices, selected, busy, onSelect, onKeep, onToggle, onClean, onView }: {
+  set: DupSet; choices: CleanChoices; selected: boolean; busy: boolean
+  onSelect: (on: boolean) => void; onKeep: (id: number) => void; onToggle: (k: 'keep_ids' | 'include_ids', id: number) => void
+  onClean: () => void; onView: (index: number) => void
+}) {
+  const actions = actionsFor(set, choices)
+  const trashing = set.members.filter((m) => actions.get(m.id) === 'trash').length
+  const first = set.members[0]
+  return (
+    <li className={`dupe-set card ${selected ? 'selected' : ''}`}>
+      <div className="dupe-head">
+        <label className="check">
+          <input type="checkbox" checked={selected} onChange={(e) => onSelect(e.target.checked)} aria-label={`Select ${first.filename}`} />
+          <strong className="ellipsis">{first.filename}</strong>
+        </label>
+        <span className="muted small">{set.members.length} identical copies · {formatBytes(set.size)} each</span>
+        <button className="push" disabled={busy || !trashing} onClick={onClean}
+          title={trashing ? 'Move the copies marked below to the Trash now' : 'Nothing marked to move'}>
+          <Icon name="trash" size={15} /> Clean this one{trashing ? ` (${trashing})` : ''}
+        </button>
+      </div>
+      <ul className="copy-cards">
+        {set.members.map((m, i) => (
+          <CopyCard key={m.id} m={m} n={i + 1} action={actions.get(m.id)!} onView={() => onView(i)}
+            onKeep={() => onKeep(m.id)} onToggle={onToggle} included={choices.include_ids.includes(m.id)} />
+        ))}
+      </ul>
+    </li>
+  )
+}
+
+function CopyCard({ m, n, action, included, onKeep, onToggle, onView }: {
+  m: DupMember; n: number; action: DupAction; included: boolean
+  onKeep: () => void; onToggle: (k: 'keep_ids' | 'include_ids', id: number) => void; onView: () => void
+}) {
+  const canTrash = action === 'trash' || action === 'keep_also' || (action === 'other_drive' && !!m.online)
+  return (
+    <li className={`copy-card ${action}`}>
+      <button className="copy-thumb" onClick={onView} aria-label={`View ${m.path}`}>
+        {m.thumb ? <img src={api.thumbUrl(m.id)} alt="" loading="lazy" /> : <Icon name="photo" />}
+        <span className="copy-n">{n}</span>
+        <span className={`copy-badge ${action}`}>{ACTION_LABEL[action]}</span>
+      </button>
+      <div className="copy-info">
+        <strong className="ellipsis" title={m.filename}>{m.filename}</strong>
+        <span className="path small" title={m.folder}><bdi>{m.folder}</bdi></span>
+        <span className="small muted">
+          {formatBytes(m.size)}{m.width && m.height ? ` · ${m.width}×${m.height}` : ''} · modified {formatDate(new Date(m.mtime * 1000).toISOString(), false)}
+          {m.drive ? ` · ${m.drive}` : ''}
+        </span>
+      </div>
+      <div className="copy-actions">
+        {action === 'keep'
+          ? <span className="keep-tag"><Icon name="check" size={14} /> Keeping this one</span>
+          : <button onClick={onKeep} disabled={!m.online}>Keep this one</button>}
+        {action !== 'keep' && action !== 'offline' && (
+          <label className="check small">
+            <input type="checkbox" checked={action === 'trash'} disabled={!canTrash}
+              onChange={() => onToggle(action === 'other_drive' || included ? 'include_ids' : 'keep_ids', m.id)} />
+            Move to Trash
+          </label>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function ReviewOneByOne({ sets, total, loadMore, choices, isSelected, onDecide, onKeep, onToggle, onClose }: {
+  sets: DupSet[]; total: number; loadMore: () => void; choices: CleanChoices
+  isSelected: (h: string) => boolean; onDecide: (h: string, on: boolean) => void
+  onKeep: (h: string, id: number) => void; onToggle: (k: 'keep_ids' | 'include_ids', id: number) => void; onClose: () => void
+}) {
+  const [i, setI] = useState(0)
+  const set = sets[i]
+  const go = useCallback((d: number) => setI((x) => Math.max(0, Math.min(sets.length - 1, x + d))), [sets.length])
+
+  useEffect(() => { if (i >= sets.length - 5) loadMore() }, [i, sets.length, loadMore])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (!set) return
+      const n = Number(e.key)
+      if (n >= 1 && n <= set.members.length) onKeep(set.hash, set.members[n - 1].id)
+      else if (e.key === 'Enter') { onDecide(set.hash, true); go(1) }
+      else if (e.key.toLowerCase() === 's' || e.key === 'ArrowRight') { onDecide(set.hash, false); go(1) }
+      else if (e.key === 'ArrowLeft') go(-1)
+      else if (e.key === 'Escape') onClose()
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [set, go, onKeep, onDecide, onClose])
+
+  if (!set) return null
+  const actions = actionsFor(set, choices)
+  return (
+    <div className="modal-backdrop">
+      <div className="review card" role="dialog" aria-modal="true" aria-label="Review duplicates one by one">
+        <header className="review-bar">
+          <strong>{i + 1} of {total.toLocaleString()}</strong>
+          <span className="muted small">Keys: <kbd>1</kbd>–<kbd>{Math.min(9, set.members.length)}</kbd> keep that copy ·
+            <kbd>Enter</kbd> clean this one · <kbd>S</kbd> leave it · <kbd>←</kbd> back · <kbd>Esc</kbd> done</span>
+          <button className="icon-btn push" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </header>
+        <p className="review-title"><strong>{set.members[0].filename}</strong> <span className="muted">· {set.members.length} identical copies · {formatBytes(set.size)} each</span>
+          {isSelected(set.hash) && <span className="keep-tag"> · will be cleaned</span>}</p>
+        <ul className="copy-cards large">
+          {set.members.map((m, n) => (
+            <CopyCard key={m.id} m={m} n={n + 1} action={actions.get(m.id)!} onView={() => {}}
+              onKeep={() => onKeep(set.hash, m.id)} onToggle={onToggle} included={choices.include_ids.includes(m.id)} />
+          ))}
+        </ul>
+        <div className="btn-row end">
+          <button onClick={() => go(-1)} disabled={i === 0}><Icon name="left" /> Back</button>
+          <button onClick={() => { onDecide(set.hash, false); go(1) }}>Leave it (S)</button>
+          <button className="primary" onClick={() => { onDecide(set.hash, true); go(1) }}>
+            <Icon name="check" /> Clean this one (Enter)
+          </button>
+        </div>
+        <p className="muted small">Your decisions are collected; nothing moves until you press <strong>Move … copies to Trash</strong> on the page.</p>
+      </div>
+    </div>
+  )
+}
+
+function ConfirmCleanup({ only, request, onConfirm, onCancel }: {
+  only?: string; request: CleanChoices; onConfirm: () => void; onCancel: () => void
+}) {
+  const [p, setP] = useState<{ selected: number; reclaimable_bytes: number } | null>(null)
+  useEffect(() => { api.dupPreview(request).then(setP) }, [request])
+  if (!p) return null
+  return (
+    <ConfirmDialog title={`Move ${p.selected.toLocaleString()} ${p.selected === 1 ? 'copy' : 'copies'} to the Trash?`}
+      confirmLabel="Move to Trash" onCancel={onCancel} onConfirm={onConfirm}>
+      <p>This frees about <strong>{formatBytes(p.reclaimable_bytes)}</strong>.{' '}
+        {only ? 'The copy marked "Keep" stays where it is.' : 'For every selected picture, the copy marked "Keep" stays where it is.'}</p>
+      <p className="muted small">Before moving a copy, PixSift checks it byte for byte against the copy you keep and skips
+        anything that isn't identical. You can restore files from the {isWindows ? 'Recycle Bin' : 'Trash'} until you empty it.</p>
+    </ConfirmDialog>
   )
 }
 

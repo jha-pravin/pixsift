@@ -17,6 +17,7 @@ class CleanRequest(BaseModel):
     skip_sets: list[str] = Field(default_factory=list, max_length=200_000)   # leave these sets alone
     keep_ids: list[int] = Field(default_factory=list, max_length=200_000)    # also keep these copies
     include_ids: list[int] = Field(default_factory=list, max_length=200_000)  # copies on other drives to remove too
+    only_sets: list[str] | None = Field(None, max_length=200_000)    # just these sets (None = every set)
 
 
 class TrashRequest(BaseModel):
@@ -35,7 +36,8 @@ def duplicates(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200
 
 
 def _plan(db: Database, req: CleanRequest) -> list[dict]:
-    return dup.build_plan(db, req.keep_folder, req.keepers, set(req.skip_sets), set(req.keep_ids), set(req.include_ids))
+    return dup.build_plan(db, req.keep_folder, req.keepers, set(req.skip_sets), set(req.keep_ids), set(req.include_ids),
+                          set(req.only_sets) if req.only_sets is not None else None)
 
 
 @router.post("/duplicates/preview")

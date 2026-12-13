@@ -147,6 +147,8 @@ export interface DupMember {
   thumb: string | null
   quick_hash: string
   volume_id: number | null
+  width: number | null
+  height: number | null
   drive: string | null
   online: number
   action: DupAction
@@ -177,6 +179,7 @@ export interface CleanChoices {
   skip_sets: string[]
   keep_ids: number[]
   include_ids: number[]
+  only_sets?: string[]
 }
 
 export interface SimilarGroup {

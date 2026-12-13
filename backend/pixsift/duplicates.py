@@ -28,6 +28,7 @@ _COPY_NAME = re.compile(r"(?i)( copy( \d+)?| \(\d+\)|[-_ ]copy)\.[a-z0-9]+$")
 
 _MEMBER_SQL = (
     "SELECT i.id, i.path, i.folder, i.filename, i.size, i.mtime, i.taken_at, i.thumb, i.quick_hash, i.volume_id, "
+    "i.width, i.height, "
     "v.label AS drive, COALESCE(v.mounted, 1) AS online FROM images i LEFT JOIN volumes v ON v.id=i.volume_id "
 )
 
@@ -99,10 +100,13 @@ def list_sets(db: Database, offset: int, limit: int, keep_folder: str | None,
 
 
 def build_plan(db: Database, keep_folder: str | None, keepers: dict[str, int], skip_sets: set[str],
-               keep_ids: set[int], include_ids: set[int]) -> list[dict]:
-    """The whole clean-up: every set with the user's overrides applied. include_ids selects copies that are
-    kept by default (e.g. on another drive)."""
-    hashes = [g["quick_hash"] for g in _sets_query(db) if g["quick_hash"] not in skip_sets]
+               keep_ids: set[int], include_ids: set[int], only_sets: set[str] | None = None) -> list[dict]:
+    """The clean-up with the user's overrides applied: every set, or only the sets in only_sets.
+    include_ids selects copies that are kept by default (e.g. on another drive)."""
+    if only_sets is not None:
+        hashes = [h for h in only_sets if h not in skip_sets]
+    else:
+        hashes = [g["quick_hash"] for g in _sets_query(db) if g["quick_hash"] not in skip_sets]
     members = _members(db, hashes)
     plan = []
     for h in hashes:

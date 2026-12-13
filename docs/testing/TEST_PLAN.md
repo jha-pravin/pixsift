@@ -106,8 +106,10 @@ Explorer ("… copy.jpg" / "… - Copy.jpg"), and save a resized or slightly edi
 
 | ID | P | Steps | Expected |
 |---|---|---|---|
-| I1 | P1 | Open **Duplicates → Exact copies**. | Each picture with copies appears once, listing every copy. The original-looking copy is marked **Keep**; the others are ticked "Move to Trash". Totals show copies and space. |
-| I2 | P1 | Change which copy to keep, untick one copy, tick "Leave all" on another set. | The footer total updates each time and matches what's ticked. |
+| I1 | P1 | Open **Duplicates → Exact copies**. | Each picture with copies is a row of cards, one per copy, side by side: picture, file name, folder, size, dimensions, date. The original-looking copy says **Keep**; the others say **Move to Trash**. Nothing is selected yet. |
+| I2 | P1 | On a picture, click **Keep this one** on another copy, untick a copy, then **Clean this one** and confirm. | Only that picture's marked copies go to the Trash; the dialog shows just its numbers. |
+| I2b | P1 | Tick several pictures (or **Select all**), then **Move … copies to Trash**. | The bottom bar shows the selected pictures, copies and space; only those pictures are cleaned. |
+| I2c | P2 | **Review one by one**: use 1–9 to pick the copy to keep, Enter to mark it, S to leave it, Esc to finish. | Your choices become the selection; nothing moves until you confirm on the page. |
 | I3 | P2 | Set "Prefer keeping copies in" to a folder. | Keepers switch to copies in that folder where possible. |
 | I4 | P1 | Click **Move … copies to Trash**, read the dialog, confirm. | Progress shows; afterwards "Moved N files to the Trash · freed …". The files are in the Trash / Recycle Bin and can be restored (Put Back / Restore). The kept copy is untouched. |
 | I5 | P1 | Before I4, name a person in a copy that will be removed (not in the kept one). After I4, open the kept copy. | The name (and any tags) moved to the kept copy. |
